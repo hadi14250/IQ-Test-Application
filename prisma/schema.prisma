@@ -1,0 +1,236 @@
+// Cogniva Prisma schema — Phase 1
+// See PROJECT_PLAN.md §3 for the rationale behind each model.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth.js v5 standard tables ─────────────────────────────────────────────
+
+model User {
+  id            String         @id @default(cuid())
+  email         String?        @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  ageYears      Int?
+  handedness    Handedness?
+  primaryLocale String         @default("en")
+  lockedUntil   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  attempts      TestAttempt[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Assessment domain ──────────────────────────────────────────────────────
+
+enum Handedness {
+  LEFT
+  RIGHT
+  AMBI
+}
+
+enum SubtestType {
+  MATRIX
+  SPATIAL
+  NUMERICAL
+  VERBAL
+  WORKING_MEMORY
+  PROCESSING_SPEED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+  FLAGGED
+}
+
+enum ItemSourceType {
+  PROCEDURAL
+  BANK
+  AI
+}
+
+model TestAttempt {
+  id              String        @id @default(cuid())
+  userId          String?
+  user            User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestSessionId  String?
+  locale          String        @default("en")
+  ageAtAttempt    Int?
+  handedness      Handedness?
+  status          AttemptStatus @default(IN_PROGRESS)
+
+  fullscreenExits Int           @default(0)
+  tabBlurs        Int           @default(0)
+  pasteAttempts   Int           @default(0)
+  flagged         Boolean       @default(false)
+  flagReason      String?
+
+  deviceInfo      Json?
+
+  compositeIQ     Float?
+  compositeIQLow  Float?
+  compositeIQHigh Float?
+  percentile      Float?
+
+  startedAt       DateTime      @default(now())
+  completedAt     DateTime?
+
+  subtests        SubtestResult[]
+  events          AttemptEvent[]
+
+  @@index([userId])
+  @@index([guestSessionId])
+  @@index([status])
+}
+
+model SubtestResult {
+  id                 String          @id @default(cuid())
+  attemptId          String
+  attempt            TestAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  subtestType        SubtestType
+  startedAt          DateTime        @default(now())
+  completedAt        DateTime?
+  rawScore           Float?
+  standardScore      Float?
+  theta              Float?
+  thetaSE            Float?
+  itemsAdministered  Int             @default(0)
+
+  responses          ItemResponse[]
+
+  @@unique([attemptId, subtestType])
+  @@index([attemptId])
+}
+
+model ItemResponse {
+  id               String         @id @default(cuid())
+  subtestResultId  String
+  subtestResult    SubtestResult  @relation(fields: [subtestResultId], references: [id], onDelete: Cascade)
+
+  itemSourceType   ItemSourceType
+  bankItemId       String?
+  bankItem         QuestionBankItem? @relation(fields: [bankItemId], references: [id])
+
+  itemSnapshot     Json
+
+  servedAt         DateTime       @default(now())
+  deadlineAt       DateTime?
+  answeredAt       DateTime?
+
+  userAnswer       Json?
+  isCorrect        Boolean?
+  timedOut         Boolean        @default(false)
+
+  difficultyB      Float
+
+  @@index([subtestResultId])
+  @@index([bankItemId])
+}
+
+model QuestionBankItem {
+  id                String       @id @default(cuid())
+  domain            SubtestType
+  subtype           String
+  locale            String       @default("en")
+  content           Json
+  correctAnswer     Json
+  distractors       Json
+  difficultyB       Float
+  timesServed       Int          @default(0)
+  timesCorrect      Int          @default(0)
+  active            Boolean      @default(true)
+  lastCalibratedAt  DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  itemResponses     ItemResponse[]
+
+  @@index([domain, locale, active])
+  @@index([domain, difficultyB])
+}
+
+// ─── Anti-cheat audit log ───────────────────────────────────────────────────
+
+enum AttemptEventKind {
+  FULLSCREEN_EXIT
+  FULLSCREEN_REENTER
+  TAB_BLUR
+  TAB_FOCUS
+  PASTE_BLOCKED
+  CONTEXT_MENU_BLOCKED
+  DEVTOOLS_HEURISTIC
+  HEARTBEAT
+}
+
+model AttemptEvent {
+  id          String           @id @default(cuid())
+  attemptId   String
+  attempt     TestAttempt      @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  kind        AttemptEventKind
+  occurredAt  DateTime         @default(now())
+  meta        Json?
+
+  @@index([attemptId, occurredAt])
+}
+
+// ─── Norming ────────────────────────────────────────────────────────────────
+// Synthetic norm table generated by scripts/calibrate.ts (Q1 = b).
+// One row per (domain, version) — supports re-calibration over time.
+
+model NormTable {
+  id           String      @id @default(cuid())
+  domain       SubtestType?
+  version      String      @default("v1-synthetic")
+  generatedAt  DateTime    @default(now())
+  // Empirical percentile points: array of { theta, percentile, iq }.
+  points       Json
+  isComposite  Boolean     @default(false)
+
+  @@unique([domain, version, isComposite])
+}

@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: var(--color-accent-muted);
+  color: var(--color-fg);
+}
+
+/* Minimum tap target for touch devices (Q6 — phone is first-class) */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  a {
+    min-height: 44px;
+  }
+}
+
+/* Submit-acknowledgment pulse used on the chosen option after a user
+   submits their answer. ~150ms, runs twice. */
+@keyframes cogniva-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--color-accent);
+    transform: scale(1);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(111, 211, 214, 0);
+    transform: scale(1.02);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(111, 211, 214, 0);
+    transform: scale(1);
+  }
+}
+
+.cogniva-pulse {
+  animation: cogniva-pulse 320ms var(--ease-out) 1;
+}
+
+@keyframes cogniva-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cogniva-fade-in {
+  animation: cogniva-fade-in 220ms var(--ease-out) 1;
+}
+
+/* Honor reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
